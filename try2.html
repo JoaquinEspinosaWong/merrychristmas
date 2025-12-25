@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Christmas Snow Globe</title>
+<style>
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: radial-gradient(#0b1d2a, #000);
+    font-family: Georgia, serif;
+  }
+  canvas { display: block; }
+  #title {
+    position: absolute;
+    top: 40px;
+    width: 100%;
+    text-align: center;
+    font-size: 36px;
+    color: white;
+    text-shadow: 0 0 15px rgba(255,255,255,0.4);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="title">Feliz Navidad</div>
+<canvas id="canvas"></canvas>
+<audio id="music" src="music.mp3" loop></audio>
+
+<script>
+/* =====================
+   CANVAS
+===================== */
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+canvas.width = innerWidth;
+canvas.height = innerHeight;
+
+/* =====================
+   STATE
+===================== */
+let state = "INTERACTIVE"; 
+// INTERACTIVE → ZOOMING → BACKGROUND
+
+/* =====================
+   GLOBE
+===================== */
+const globeImg = new Image();
+globeImg.src = "globe.png";
+
+const globe = {
+  x: canvas.width / 2,
+  y: canvas.height / 2 + 40,
+  vx: 0,
+  vy: 0,
+  radius: 220,
+  rotation: 0,
+  wobble: 0,
+  scale: 1
+};
+
+const FINAL_SCALE = 2.8;
+
+/* =====================
+   PHOTOS
+===================== */
+const TOTAL_PHOTOS = 25;
+const photos = [];
+for (let i = 1; i <= TOTAL_PHOTOS; i++) {
+  const img = new Image();
+  img.src = `picture${i}.png`;
+  photos.push({ img, alpha: 0 });
+}
+
+let photoScroll = 0;
+let showPhotos = false;
+
+/* =====================
+   SNOW
+===================== */
+const snowflakes = [];
+let snowActive = false;
+
+for (let i = 0; i < 200; i++) {
+  snowflakes.push({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    size: Math.random() * 3 + 1,
+    speed: Math.random() * 1.5 + 0.5
+  });
+}
+
+/* =====================
+   INPUT
+===================== */
+let dragging = false;
+let lastX = 0, lastY = 0;
+let shakePower = 0;
+
+const music = document.getElementById("music");
+
+canvas.addEventListener("mousedown", e => {
+  if (state !== "INTERACTIVE") return;
+  dragging = true;
+  lastX = e.clientX;
+  lastY = e.clientY;
+  music.play();
+});
+
+canvas.addEventListener("mouseup", () => {
+  dragging = false;
+
+  if (shakePower > 25 && state === "INTERACTIVE") {
+    state = "ZOOMING";
+  }
+  shakePower = 0;
+});
+
+canvas.addEventListener("mousemove", e => {
+  if (!dragging || state !== "INTERACTIVE") return;
+
+  const dx = e.clientX - lastX;
+  const dy = e.clientY - lastY;
+  lastX = e.clientX;
+  lastY = e.clientY;
+
+  globe.vx += dx * 0.2;
+  globe.vy += dy * 0.2;
+  globe.rotation += dx * 0.01;
+  globe.wobble = Math.sin(Date.now() * 0.02) * 0.05;
+
+  shakePower += Math.abs(dx) + Math.abs(dy);
+  snowActive = true;
+});
+
+/* =====================
+   UPDATE
+===================== */
+function update() {
+
+  // Snow (only after shaking)
+  if (snowActive) {
+    snowflakes.forEach(s => {
+      s.y += s.speed;
+      if (s.y > canvas.height) {
+        s.y = -10;
+        s.x = Math.random() * canvas.width;
+      }
+    });
+  }
+
+  if (state === "INTERACTIVE") {
+    globe.x += globe.vx;
+    globe.y += globe.vy;
+    globe.vx *= 0.9;
+    globe.vy *= 0.9;
+    globe.wobble *= 0.95;
+  }
+
+  if (state === "ZOOMING") {
+    globe.x += (canvas.width / 2 - globe.x) * 0.08;
+    globe.y += (canvas.height / 2 + 40 - globe.y) * 0.08;
+    globe.scale += (FINAL_SCALE - globe.scale) * 0.08;
+    globe.rotation *= 0.9;
+    globe.wobble *= 0.9;
+
+    if (Math.abs(globe.scale - FINAL_SCALE) < 0.01) {
+      state = "BACKGROUND";
+      showPhotos = true;
+    }
+  }
+
+  if (showPhotos) {
+    photos.forEach(p => p.alpha = Math.min(1, p.alpha + 0.01));
+  }
+}
+
+/* =====================
+   DRAW
+===================== */
+function drawPhotos() {
+  if (!showPhotos) return;
+
+  photoScroll += 0.5;
+  const spacing = 320;
+  const total = photos.length * spacing;
+
+  photos.forEach((p, i) => {
+    const x = (i * spacing - photoScroll) % total;
+    const y = canvas.height / 2 - 120;
+    const w = 280;
+    const h = 180;
+
+    ctx.save();
+    ctx.globalAlpha = p.alpha * 0.9;
+    ctx.drawImage(p.img, x, y, w, h);
+
+    // 🌑 vignette overlay (premium look)
+    const grad = ctx.createRadialGradient(
+      x + w / 2,
+      y + h / 2,
+      w * 0.2,
+      x + w / 2,
+      y + h / 2,
+      w * 0.6
+    );
+    grad.addColorStop(0, "rgba(0,0,0,0)");
+    grad.addColorStop(1, "rgba(0,0,0,0.35)");
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w, h);
+
+    ctx.restore();
+  });
+}
+
+
+function drawSnow() {
+  if (!snowActive) return;
+
+  ctx.save();
+
+  // ❄️ Clip snow inside globe BEFORE zoom
+  if (state !== "BACKGROUND") {
+    ctx.beginPath();
+    ctx.arc(
+      globe.x,
+      globe.y,
+      globe.radius * globe.scale,
+      0,
+      Math.PI * 2
+    );
+    ctx.clip();
+  }
+
+  ctx.fillStyle = "rgba(255,255,255,0.8)";
+  snowflakes.forEach(s => {
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.restore();
+}
+
+
+function drawGlobe() {
+  ctx.save();
+  ctx.translate(globe.x, globe.y);
+  ctx.rotate(globe.rotation + globe.wobble);
+  ctx.scale(globe.scale, globe.scale);
+  ctx.globalAlpha = 0.85;
+  ctx.drawImage(
+    globeImg,
+    -globe.radius,
+    -globe.radius,
+    globe.radius * 2,
+    globe.radius * 2
+  );
+  ctx.restore();
+}
+
+function drawMessage() {
+  if (!showPhotos) return;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  ctx.font = "28px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.fillText(
+    "Los quiero",
+    canvas.width / 2,
+    canvas.height / 2 + 400
+  );
+  ctx.restore();
+}
+
+
+/* =====================
+   LOOP
+===================== */
+function loop() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  drawSnow();   // snow behind everything
+  drawGlobe();  // globe
+  drawPhotos(); // ✅ photos IN FRONT of globe
+  drawMessage()
+
+  update();
+  requestAnimationFrame(loop);
+}
+
+loop();
+
+/* =====================
+   RESIZE
+===================== */
+addEventListener("resize", () => {
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
+});
+</script>
+
+</body>
+</html>
